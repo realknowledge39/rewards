@@ -1,0 +1,226 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Subscribe → Reward</title>
+<style>
+  body { background:#0d0d0d; color:#fff; font-family:Arial,Helvetica,sans-serif; text-align:center; padding:20px; }
+  .card { background:#111; max-width:640px; margin:18px auto; padding:20px; border-radius:12px; box-shadow:0 6px 30px rgba(0,0,0,.6); }
+  button { padding:12px 18px; border-radius:8px; border:none; font-weight:700; cursor:pointer; }
+  .primary { background:#00ff88; color:#000; width:90%; font-size:16px; }
+  .secondary { background:#ff3333; color:#fff; width:90%; font-size:16px; }
+  #continueBtn { background:#444; color:#ddd; cursor:not-allowed; }
+  #rewardSection { display:none; }
+  #progress { width:100%; height:20px; background:#2b2b2b; border-radius:10px; overflow:hidden; margin-top:12px; }
+  #bar { height:100%; width:0%; background:#00ff88; transition:width 0.2s linear; }
+  input { width:90%; padding:10px; margin:10px 0; border-radius:8px; border:1px solid #333; background:#111; color:#fff; }
+  #finalPopup { display:none; position:fixed; inset:0; background:rgba(0,0,0,0.92); color:#fff; align-items:center; justify-content:center; font-size:22px; z-index:9999; }
+  .center{ display:flex; align-items:center; justify-content:center; flex-direction:column; height:100%; }
+  small { color:#9aa; }
+  @media (max-width:480px){ .card{ padding:14px } button{ font-size:15px } }
+</style>
+</head>
+<body>
+
+<div class="card" id="subscribeSection">
+  <h2>🔒 Unlock Reward — Step 1: Subscribe</h2>
+  <p>Subscribe to our channel to unlock today’s digital drop.</p>
+
+  <!-- Subscribe opens YouTube in new tab -->
+  <div style="margin:12px 0;">
+    <button id="subscribeBtn" class="secondary"
+      title="Opens YouTube in new tab to show subscribe popup">Subscribe on YouTube</button>
+  </div>
+
+  <div style="margin-top:6px;">
+    <button id="continueBtn" class="primary" disabled>I have subscribed & Continue</button>
+  </div>
+
+  <p id="subMsg" style="color:#00ff88;margin-top:10px"></p>
+  <small>After you click Subscribe, return to this page and click <b>I have subscribed & Continue</b>.</small>
+</div>
+
+<!-- Reward Section (hidden until continue) -->
+<div class="card" id="rewardSection">
+  <h2>🎁 Reward Processing</h2>
+  <p><b>Your reward will be prepared — watch while it processes.</b></p>
+
+  <!-- Video (autoplay muted so browsers allow) -->
+  <div style="margin:10px 0;">
+    <iframe id="ytplayer" width="100%" height="250"
+      src="https://www.youtube.com/embed/lU46B_5Vel4?autoplay=1&mute=1&rel=0"
+      frameborder="0" allow="autoplay; encrypted-media" allowfullscreen></iframe>
+  </div>
+
+  <div id="progress">
+    <div id="bar"></div>
+  </div>
+  <p id="percent">0%</p>
+
+  <hr style="border:0.5px solid #222; margin:14px 0;">
+
+  <h3>Enter details to start</h3>
+  <input id="name" type="text" placeholder="Enter your name" />
+  <input id="email" type="email" placeholder="Enter your email" />
+  <div><button id="startBtn" class="primary">Submit & Start 5-minute Processing</button></div>
+
+  <p id="msg" style="color:#ffd700"></p>
+</div>
+
+<!-- Final popup -->
+<div id="finalPopup">
+  <div class="center">
+    <div style="font-size:36px; margin-bottom:12px;">❌ Better Luck Next Time</div>
+    <div style="font-size:18px; margin-bottom:20px;">Come back tomorrow for the next drop.</div>
+    <button id="closeFinal" class="primary" style="width:220px">Close</button>
+  </div>
+</div>
+
+<script>
+/*
+  Option 2 - Fake subscription verification flow (single page).
+  Behavior:
+  - subscribeBtn opens YouTube channel (subscribe popup) in new tab.
+  - clicking subscribeBtn sets a flag (subClicked). The page waits for user to return (visibilitychange).
+  - when user returns and subClicked=true and at least 2 seconds passed since click, enable Continue.
+  - Continue shows reward section (no redirect), video iframe already embeds your video with autoplay & mute.
+  - Submit starts 5-minute simulated progress while video plays. At end -> final popup.
+*/
+
+/* ====== CONFIG ====== */
+const CHANNEL_ID = "UCmHuZI4cWN1ZWUjaDDNtYiA"; // your channel id (do not use @handle here)
+const VIDEO_ID = "lU46B_5Vel4";               // your specific video id (autoplay)
+const MIN_RETURN_DELAY_MS = 1600;             // minimal time after clicking subscribe before allowing continue
+
+/* ====== DOM ====== */
+const subscribeBtn = document.getElementById('subscribeBtn');
+const continueBtn  = document.getElementById('continueBtn');
+const subMsg       = document.getElementById('subMsg');
+const subscribeSection = document.getElementById('subscribeSection');
+const rewardSection    = document.getElementById('rewardSection');
+const startBtn     = document.getElementById('startBtn');
+const percentEl    = document.getElementById('percent');
+const barEl        = document.getElementById('bar');
+const finalPopup   = document.getElementById('finalPopup');
+const closeFinal   = document.getElementById('closeFinal');
+const ytplayer     = document.getElementById('ytplayer');
+
+let subClicked = false;
+let subClickedAt = 0;
+
+/* Build the correct subscribe URL (channel ID version) */
+const subscribeUrl = "https://www.youtube.com/channel/" + CHANNEL_ID + "?sub_confirmation=1";
+
+/* Subscribe button click: open channel in new tab and mark flag */
+subscribeBtn.addEventListener('click', function (e) {
+  // Open subscribe page in new tab
+  window.open(subscribeUrl, '_blank');
+
+  // mark that user clicked subscribe button
+  subClicked = true;
+  subClickedAt = Date.now();
+  localStorage.setItem('rk_sub_clicked', '1'); // optional persistence across reloads
+  localStorage.setItem('rk_sub_time', String(subClickedAt));
+
+  subMsg.textContent = "Opened YouTube — after subscribing, return to this page and click Continue.";
+});
+
+/* When user returns to the tab (visibilitychange), enable Continue only if they had clicked subscribe first */
+document.addEventListener('visibilitychange', function () {
+  if (!document.hidden) {
+    // user returned to tab
+    const stored = localStorage.getItem('rk_sub_clicked');
+    if (stored === '1') {
+      // make sure enough time passed since click to avoid accidental immediate continue
+      const clickedAt = Number(localStorage.getItem('rk_sub_time') || subClickedAt || 0);
+      const passed = Date.now() - clickedAt;
+      if (passed >= MIN_RETURN_DELAY_MS) {
+        subClicked = true;
+        continueBtn.disabled = false;
+        continueBtn.style.background = "#00ff88";
+        continueBtn.style.cursor = "pointer";
+        subMsg.textContent = "Ready — click Continue if you have subscribed.";
+      } else {
+        // short delay — waiting a bit more
+        setTimeout(() => {
+          subClicked = true;
+          continueBtn.disabled = false;
+          continueBtn.style.background = "#00ff88";
+          continueBtn.style.cursor = "pointer";
+          subMsg.textContent = "Ready — click Continue if you have subscribed.";
+        }, MIN_RETURN_DELAY_MS - passed + 200);
+      }
+    }
+  }
+});
+
+/* Prevent user from clicking Continue if they didn't click subscribe (basic anti-bypass) */
+continueBtn.addEventListener('click', function () {
+  if (!subClicked) {
+    subMsg.textContent = "⚠ Please click Subscribe on YouTube first (opens in new tab).";
+    return;
+  }
+  // show reward section
+  subscribeSection.style.display = 'none';
+  rewardSection.style.display = 'block';
+
+  // Set iframe src for autoplay (in case you want to dynamically set)
+  // Already set in HTML, but this ensures it loads when showing the section:
+  ytplayer.src = "https://www.youtube.com/embed/" + VIDEO_ID + "?autoplay=1&mute=1&rel=0";
+});
+
+/* Start the fake 5-minute processing after form submit */
+startBtn.addEventListener('click', function () {
+  const name = document.getElementById('name').value.trim();
+  const email = document.getElementById('email').value.trim();
+  if (!name || !email) {
+    document.getElementById('msg').textContent = "⚠ Please enter name & email.";
+    return;
+  }
+  document.getElementById('msg').textContent = "Processing started... please wait 5 minutes.";
+  startProgress(300); // seconds (300s = 5 minutes)
+});
+
+/* Progress function (seconds) */
+function startProgress(totalSeconds) {
+  let elapsed = 0;
+  barEl.style.width = '0%';
+  percentEl.textContent = '0%';
+
+  // progress tick every second, but update width smoothly
+  const tick = setInterval(() => {
+    elapsed++;
+    const percent = Math.min(100, Math.floor((elapsed / totalSeconds) * 100));
+    barEl.style.width = percent + '%';
+    percentEl.textContent = percent + '%';
+
+    if (elapsed >= totalSeconds) {
+      clearInterval(tick);
+      // show final popup
+      finalPopup.style.display = 'flex';
+      finalPopup.style.alignItems = 'center';
+      finalPopup.style.justifyContent = 'center';
+    }
+  }, 1000);
+}
+
+/* Close final popup */
+closeFinal.addEventListener('click', function () {
+  finalPopup.style.display = 'none';
+  // reset UI if you want users to try again
+  // optionally clear localStorage flag if you want them to resubscribe next time
+  // localStorage.removeItem('rk_sub_clicked');
+});
+
+/* On page load: if localStorage indicates user clicked subscribe in previous visit, use that */
+window.addEventListener('load', function () {
+  const stored = localStorage.getItem('rk_sub_clicked');
+  if (stored === '1') {
+    // don't auto-enable continue until user returns (visibilitychange), but show message:
+    subMsg.textContent = "If you already subscribed, return to this tab and click Continue.";
+  }
+});
+</script>
+</body>
+</html>
